@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DungeonAutoMaps</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="toolbar">
+      <strong class="brand">DungeonAutoMaps</strong>
+      <div class="group">
+        <button data-tool="floor" title="Disegna pavimento (F)">Pavimento</button>
+        <button data-tool="room" title="Trascina per creare una stanza (R)">Stanza</button>
+        <button data-tool="erase" title="Cancella (E)">Gomma</button>
+        <button data-tool="door" title="Clic per aggiungere/togliere una porta (D)">Porta</button>
+        <button data-tool="object" title="Clic per piazzare l'oggetto (O)">Oggetto</button>
+        <select id="obj" title="Oggetto da piazzare"></select>
+      </div>
+      <div class="group">
+        <button id="undo" title="Annulla (Ctrl/Cmd+Z)">↶</button>
+        <button id="redo" title="Ripeti (Ctrl/Cmd+Shift+Z)">↷</button>
+        <button id="fit" title="Centra la vista (H)">Centra</button>
+        <button id="view" title="Cambia vista 2D / isometrica (V)">Vista: 2D</button>
+        <button id="rotl" title="Ruota la vista isometrica a sinistra (Q)">⟲</button>
+        <button id="rotr" title="Ruota la vista isometrica a destra (W)">⟳</button>
+      </div>
+      <div class="group">
+        <button id="gen" title="Genera un dungeon casuale (G)">Genera</button>
+        <label class="lbl">Stanze <input id="rooms" type="number" min="3" max="20" value="9" /></label>
+        <label class="lbl">Seed <input id="seed" type="text" inputmode="numeric" placeholder="casuale" title="Invio per rigenerare con questo seed" /></label>
+      </div>
+      <div class="group">
+        <button id="save">Salva</button>
+        <button id="load">Carica</button>
+        <button id="png">Esporta PNG</button>
+        <button id="new">Nuova</button>
+      </div>
+      <input type="file" id="file" accept="application/json,.json" hidden />
+    </div>
+    <canvas id="c"></canvas>
+    <canvas id="orbit" title="Trascina per ruotare la vista 3D · doppio clic per ripristinare"></canvas>
+    <div id="status"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,64 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: #14110f;
+  color: #e8e0d0;
+  font: 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+#toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+  background: #221d19;
+  border-bottom: 1px solid #3a322b;
+}
+.brand { color: #d9b36c; letter-spacing: 0.5px; }
+.group { display: flex; gap: 4px; align-items: center; }
+button, select {
+  background: #2f2822;
+  color: inherit;
+  border: 1px solid #4a3f35;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.lbl { display: flex; align-items: center; gap: 6px; color: #a99d8a; font-size: 13px; }
+input {
+  background: #2f2822;
+  color: #e8e0d0;
+  border: 1px solid #4a3f35;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+}
+#rooms { width: 56px; }
+#seed { width: 100px; }
+button:hover, select:hover { background: #3b3229; }
+button.active { background: #8a6a2c; border-color: #d9b36c; color: #fff; }
+button:disabled { opacity: 0.4; cursor: default; }
+#c { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; cursor: crosshair; }
+#c.panning { cursor: grabbing; }
+#orbit {
+  position: fixed;
+  right: 16px;
+  bottom: 36px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+#orbit.dragging { cursor: grabbing; }
+#status {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  padding: 4px 12px;
+  background: rgba(20, 17, 15, 0.85);
+  color: #a99d8a;
+  font-size: 12px;
+  pointer-events: none;
+}
