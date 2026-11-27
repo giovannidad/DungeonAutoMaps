@@ -20,6 +20,15 @@ Una griglia `w × h` con due array paralleli: `cells` (vuoto / pavimento / porta
 
 Canvas 2D nativo. Ordine: pavimenti a scacchiera → griglia → muri (un solo tracciato per tutti i bordi) → porte e oggetti. Si disegnano solo le celle visibili.
 
+### Stile "inchiostro su pergamena"
+
+Opzione di sola grafica (`style: 'ink'` in `DrawOpts`): i dati e il formato del file non cambiano. La scelta è una preferenza dell'app (`localStorage`, chiave `dungeonautomaps.style`), non fa parte del `.json`.
+
+- **Irregolarità deterministica**: vertici e lati del contorno sono spostati di poco con un hash della posizione, quindi nulla "trema" muovendo, zoomando o esportando. I lati accanto alle porte restano dritti.
+- **Roccia a tratteggio**: una mappa delle distanze dal pavimento (fino a 3 celle) decide quanti tratti disegnare per cella, fitti vicino ai muri e sempre più radi. I tratti sono raggruppati in 3 tracciati (uno per livello di trasparenza) per ridurre le chiamate di disegno.
+- **Prestazioni**: si disegna solo la finestra visibile e le texture della carta sono motivi ripetibili creati una volta sola. Circa 4 ms a fotogramma su una mappa 64×48.
+- **Solo 2D**: la vista 3D ignora lo stile.
+
 ## Rendering 3D (`render.ts`)
 
 Camera **ortografica** che orbita attorno al centro della mappa, con due angoli:

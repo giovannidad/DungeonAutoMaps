@@ -16,7 +16,11 @@ export interface DrawOpts {
   yaw?: number;
   /** Inclinazione: 0 = orizzontale, π/2 = dall'alto (default 30°, cioè l'isometrica classica 2:1). */
   pitch?: number;
+  /** Stile grafico della vista 2D: muri (default) o inchiostro su pergamena. Non cambia i dati. */
+  style?: MapStyle;
 }
+
+export type MapStyle = 'walls' | 'ink';
 
 export const DEFAULT_YAW = Math.PI / 4;
 export const DEFAULT_PITCH = Math.PI / 6;
@@ -114,6 +118,10 @@ const WALL = '#2a2420';
 export function drawDungeon(ctx: CanvasRenderingContext2D, d: Dungeon, o: DrawOpts): void {
   if (o.iso) {
     drawIso(ctx, d, o);
+    return;
+  }
+  if (o.style === 'ink') {
+    drawInk(ctx, d, o);
     return;
   }
   const { cell, ox, oy, vw, vh } = o;
@@ -555,6 +563,392 @@ function drawObjIso(ctx: CanvasRenderingContext2D, p: Proj, t: ObjType, cx: numb
     case 'statue':
       cylinder(ctx, p, cx, cy, 0.25, 0, 0.22, '#8b968f', '#6f7a74');
       cylinder(ctx, p, cx, cy, 0.12, 0.22, 0.8, '#a3aea7', '#7e8983');
+      break;
+  }
+}
+
+// ======================= Stile "inchiostro su pergamena" (2D) =======================
+// Muri a inchiostro leggermente "a mano", roccia a tratteggio via via più rado, fondo di carta invecchiata.
+// Ogni irregolarità dipende solo dalla posizione delle celle (hash): non "trema" muovendo o zoomando,
+// e il PNG esportato è identico alla vista.
+
+type Pt = [number, number];
+
+const INK = '#2b1d12';
+const PAPER = '#dcc9a1';
+const PAPER_FLOOR = '#efe4c7';
+const WOBBLE_V = 0.06; // scostamento massimo dei vertici sul bordo (in celle)
+const WOBBLE_E = 0.05; // irregolarità dei punti intermedi dei lati
+const TILE = 512;
+
+/** Rumore deterministico in [0,1) da tre interi. */
+function hash(a: number, b: number, c = 0): number {
+  let x = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 2147483647)) | 0;
+  x = Math.imul(x ^ (x >>> 13), 1274126177);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+let paperTile: HTMLCanvasElement | null = null;
+let speckTile: HTMLCanvasElement | null = null;
+
+/** Motivo ripetibile con macchie chiare e scure (le macchie sono duplicate ai bordi, così non si vedono giunture). */
+function makePaperTile(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const g = c.getContext('2d')!;
+  for (let i = 0; i < 28; i++) {
+    const x = hash(i, 1, 900) * TILE;
+    const y = hash(i, 2, 900) * TILE;
+    const r = 40 + hash(i, 3, 900) * 90;
+    const dark = hash(i, 4, 900) > 0.5;
+    for (const dx of [-TILE, 0, TILE]) {
+      for (const dy of [-TILE, 0, TILE]) {
+        const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+        grad.addColorStop(0, dark ? 'rgba(150,110,60,0.10)' : 'rgba(255,245,215,0.10)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad;
+        g.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+      }
+    }
+  }
+  return c;
+}
+
+/** Macchioline per il pavimento. */
+function makeSpeckTile(): HTMLCanvasElement {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  for (let i = 0; i < 90; i++) {
+    const x = hash(i, 7, 800) * size;
+    const y = hash(i, 8, 800) * size;
+    const r = 1 + hash(i, 10, 800) * 3;
+    g.fillStyle = `rgba(140,105,60,${0.03 + hash(i, 9, 800) * 0.05})`;
+    for (const dx of [-size, 0, size]) {
+      for (const dy of [-size, 0, size]) {
+        g.beginPath();
+        g.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  return c;
+}
+
+/** Distanza in celle (fino a 4) da ogni cella calpestabile: serve a diradare il tratteggio. */
+function distanceMap(d: Dungeon): Int8Array {
+  const dist = new Int8Array(d.w * d.h).fill(99);
+  const queue: number[] = [];
+  for (let i = 0; i < d.cells.length; i++) {
+    if (d.cells[i] !== EMPTY) {
+      dist[i] = 0;
+      queue.push(i);
+    }
+  }
+  for (let h = 0; h < queue.length; h++) {
+    const i = queue[h];
+    if (dist[i] >= 4) continue;
+    const x = i % d.w;
+    const y = (i - x) / d.w;
+    for (let j = -1; j <= 1; j++) {
+      for (let k = -1; k <= 1; k++) {
+        const nx = x + k;
+        const ny = y + j;
+        if (nx < 0 || ny < 0 || nx >= d.w || ny >= d.h) continue;
+        const n = ny * d.w + nx;
+        if (dist[n] > dist[i] + 1) {
+          dist[n] = dist[i] + 1;
+          queue.push(n);
+        }
+      }
+    }
+  }
+  return dist;
+}
+
+function drawInk(ctx: CanvasRenderingContext2D, d: Dungeon, o: DrawOpts): void {
+  const { cell, ox, oy, vw, vh } = o;
+  const walk = (x: number, y: number): boolean => walkable(d, x, y);
+  const isDoor = (x: number, y: number): boolean =>
+    x >= 0 && y >= 0 && x < d.w && y < d.h && d.cells[y * d.w + x] === DOOR;
+
+  // Vertice della griglia: si sposta solo se sta sul bordo e non tocca una porta.
+  const vert = (vx: number, vy: number): Pt => {
+    const n =
+      (walk(vx - 1, vy - 1) ? 1 : 0) + (walk(vx, vy - 1) ? 1 : 0) + (walk(vx - 1, vy) ? 1 : 0) + (walk(vx, vy) ? 1 : 0);
+    if (n === 0 || n === 4) return [vx, vy];
+    if (isDoor(vx - 1, vy - 1) || isDoor(vx, vy - 1) || isDoor(vx - 1, vy) || isDoor(vx, vy)) return [vx, vy];
+    return [vx + (hash(vx, vy, 1) - 0.5) * 2 * WOBBLE_V, vy + (hash(vx, vy, 2) - 0.5) * 2 * WOBBLE_V];
+  };
+  // Lato di bordo spezzato in 4 tratti: stesso risultato a prescindere dal verso di percorrenza.
+  const edge = (ax: number, ay: number, bx: number, by: number): Pt[] => {
+    const swap = ay > by || (ay === by && ax > bx);
+    const [x0, y0, x1, y1] = swap ? [bx, by, ax, ay] : [ax, ay, bx, by];
+    const A = vert(x0, y0);
+    const B = vert(x1, y1);
+    const dx = B[0] - A[0];
+    const dy = B[1] - A[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const px = -dy / len;
+    const py = dx / len;
+    const fixed = isDoor(x0, y0) || isDoor(x1, y1);
+    const pts: Pt[] = [A];
+    for (let k = 1; k <= 3; k++) {
+      const nz = fixed ? 0 : (hash(x0 * 7 + x1, y0 * 13 + y1, 10 + k) - 0.5) * 2 * WOBBLE_E;
+      pts.push([A[0] + (dx * k) / 4 + px * nz, A[1] + (dy * k) / 4 + py * nz]);
+    }
+    pts.push(B);
+    return swap ? pts.reverse() : pts;
+  };
+  const S = (p: Pt): Pt => [ox + p[0] * cell, oy + p[1] * cell];
+
+  // Finestra visibile (con un margine di una cella)
+  const wx0 = Math.max(0, Math.floor(-ox / cell) - 1);
+  const wy0 = Math.max(0, Math.floor(-oy / cell) - 1);
+  const wx1 = Math.min(d.w - 1, Math.floor((vw - ox) / cell) + 1);
+  const wy1 = Math.min(d.h - 1, Math.floor((vh - oy) / cell) + 1);
+
+  const floorPath = new Path2D();
+  const gridPath = new Path2D();
+  const boundary = new Path2D();
+  for (let y = wy0; y <= wy1; y++) {
+    for (let x = wx0; x <= wx1; x++) {
+      if (!walk(x, y)) continue;
+      const sides: [number, number, number, number, number, number][] = [
+        [x, y, x + 1, y, x, y - 1],
+        [x + 1, y, x + 1, y + 1, x + 1, y],
+        [x + 1, y + 1, x, y + 1, x, y + 1],
+        [x, y + 1, x, y, x - 1, y],
+      ];
+      let first = true;
+      for (const [ax, ay, bx, by, nx, ny] of sides) {
+        const empty = !walk(nx, ny);
+        const pts = empty ? edge(ax, ay, bx, by) : [vert(ax, ay), vert(bx, by)];
+        if (empty) {
+          pts.forEach((p, i) => {
+            const s = S(p);
+            if (i === 0) boundary.moveTo(s[0], s[1]);
+            else boundary.lineTo(s[0], s[1]);
+          });
+        }
+        pts.forEach((p, i) => {
+          const s = S(p);
+          if (first) {
+            floorPath.moveTo(s[0], s[1]);
+            first = false;
+          } else if (i > 0) {
+            floorPath.lineTo(s[0], s[1]);
+          }
+        });
+      }
+      floorPath.closePath();
+      if (walk(x + 1, y)) {
+        const a = S(vert(x + 1, y));
+        const b = S(vert(x + 1, y + 1));
+        gridPath.moveTo(a[0], a[1]);
+        gridPath.lineTo(b[0], b[1]);
+      }
+      if (walk(x, y + 1)) {
+        const a = S(vert(x, y + 1));
+        const b = S(vert(x + 1, y + 1));
+        gridPath.moveTo(a[0], a[1]);
+        gridPath.lineTo(b[0], b[1]);
+      }
+    }
+  }
+
+  // 1) Carta: colore + macchie (motivo ancorato al mondo, scorre con la mappa)
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, vw, vh);
+  paperTile ??= makePaperTile();
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.fillStyle = ctx.createPattern(paperTile, 'repeat')!;
+  ctx.fillRect(-ox, -oy, vw, vh);
+  ctx.restore();
+
+  // 2) Roccia: tono terra lungo il bordo + tratteggio fitto vicino ai muri, via via più rado
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(120,82,42,0.10)';
+  ctx.lineWidth = cell * 2.4;
+  ctx.stroke(boundary);
+  ctx.lineWidth = cell * 1.3;
+  ctx.stroke(boundary);
+
+  if (cell >= 7) {
+    const dist = distanceMap(d);
+    const buckets = [new Path2D(), new Path2D(), new Path2D()];
+    const perCell = [0, 13, 8, 4];
+    const scale = cell < 14 ? 0.5 : 1;
+    for (let y = wy0 - 3; y <= wy1 + 3; y++) {
+      for (let x = wx0 - 3; x <= wx1 + 3; x++) {
+        const inside = x >= 0 && y >= 0 && x < d.w && y < d.h;
+        const dd = inside ? dist[y * d.w + x] : outsideDistance(d, dist, x, y);
+        if (dd === 0 || dd > 3) continue;
+        const n = Math.ceil(perCell[dd] * scale);
+        for (let k = 0; k < n; k++) {
+          const px = ox + (x + hash(x, y, 100 + k)) * cell;
+          const py = oy + (y + hash(x, y, 200 + k)) * cell;
+          const ang = -0.65 + (hash(x, y, 300 + k) - 0.5) * 1.7;
+          const len = cell * (0.2 + hash(x, y, 400 + k) * 0.22);
+          const b = buckets[Math.floor(hash(x, y, 500 + k) * 3)];
+          b.moveTo(px, py);
+          b.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len);
+        }
+      }
+    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = Math.max(1, cell * 0.045);
+    [0.45, 0.65, 0.85].forEach((alpha, i) => {
+      ctx.globalAlpha = alpha;
+      ctx.stroke(buckets[i]);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // 3) Pavimento chiaro ritagliato sul contorno, con macchioline e griglia sottile
+  speckTile ??= makeSpeckTile();
+  ctx.save();
+  ctx.clip(floorPath);
+  ctx.fillStyle = PAPER_FLOOR;
+  ctx.fillRect(0, 0, vw, vh);
+  ctx.translate(ox, oy);
+  ctx.fillStyle = ctx.createPattern(speckTile, 'repeat')!;
+  ctx.fillRect(-ox, -oy, vw, vh);
+  ctx.translate(-ox, -oy);
+  if (o.grid) {
+    ctx.strokeStyle = 'rgba(100, 70, 35, 0.38)';
+    ctx.lineWidth = 1;
+    ctx.stroke(gridPath);
+  }
+  ctx.restore();
+
+  // 4) Muri a inchiostro
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = Math.max(2.5, cell * 0.14);
+  ctx.stroke(boundary);
+  ctx.lineCap = 'butt';
+
+  // 5) Porte e oggetti a linea
+  ctx.lineWidth = Math.max(1.2, cell * 0.06);
+  for (let y = wy0; y <= wy1; y++) {
+    for (let x = wx0; x <= wx1; x++) {
+      const i = y * d.w + x;
+      if (d.cells[i] === EMPTY) continue;
+      const cx = ox + (x + 0.5) * cell;
+      const cy = oy + (y + 0.5) * cell;
+      if (d.cells[i] === DOOR) {
+        const travelVertical = (walk(x, y - 1) || walk(x, y + 1)) && !(walk(x - 1, y) || walk(x + 1, y));
+        const w = travelVertical ? cell * 0.78 : cell * 0.3;
+        const h = travelVertical ? cell * 0.3 : cell * 0.78;
+        ctx.fillStyle = PAPER_FLOOR;
+        ctx.strokeStyle = INK;
+        ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
+        ctx.strokeRect(cx - w / 2, cy - h / 2, w, h);
+      }
+      const obj = d.objs[i];
+      if (obj) drawObjInk(ctx, obj, cx, cy, cell);
+    }
+  }
+
+  // 6) Bordi scuriti, come carta invecchiata
+  const v = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.35, vw / 2, vh / 2, Math.max(vw, vh) * 0.7);
+  v.addColorStop(0, 'rgba(110,75,35,0)');
+  v.addColorStop(1, 'rgba(110,75,35,0.34)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, vw, vh);
+}
+
+/** Distanza dal pavimento per una cella fuori dalla griglia: si appoggia alla cella dentro più vicina. */
+function outsideDistance(d: Dungeon, dist: Int8Array, x: number, y: number): number {
+  const cx = Math.min(d.w - 1, Math.max(0, x));
+  const cy = Math.min(d.h - 1, Math.max(0, y));
+  const edge = Math.max(Math.abs(x - cx), Math.abs(y - cy));
+  return Math.min(99, dist[cy * d.w + cx] + edge);
+}
+
+/** Oggetti come simboli a linea, in stile mappa disegnata a mano. */
+function drawObjInk(ctx: CanvasRenderingContext2D, t: ObjType, cx: number, cy: number, s: number): void {
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = PAPER_FLOOR;
+  ctx.lineWidth = Math.max(1.2, s * 0.06);
+  ctx.beginPath();
+  switch (t) {
+    case 'table':
+      ctx.rect(cx - 0.34 * s, cy - 0.22 * s, 0.68 * s, 0.44 * s);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case 'chest':
+      ctx.rect(cx - 0.3 * s, cy - 0.2 * s, 0.6 * s, 0.4 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 0.3 * s, cy - 0.04 * s);
+      ctx.lineTo(cx + 0.3 * s, cy - 0.04 * s);
+      ctx.stroke();
+      break;
+    case 'altar':
+      ctx.rect(cx - 0.3 * s, cy - 0.22 * s, 0.6 * s, 0.44 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 0.14 * s);
+      ctx.lineTo(cx, cy + 0.14 * s);
+      ctx.moveTo(cx - 0.1 * s, cy - 0.03 * s);
+      ctx.lineTo(cx + 0.1 * s, cy - 0.03 * s);
+      ctx.stroke();
+      break;
+    case 'barrel':
+      ctx.arc(cx, cy, 0.28 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 0.16 * s, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'pillar':
+      ctx.arc(cx, cy, 0.28 * s, 0, Math.PI * 2);
+      ctx.fillStyle = INK;
+      ctx.fill();
+      break;
+    case 'statue':
+      ctx.arc(cx, cy, 0.26 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 0.1 * s, 0, Math.PI * 2);
+      ctx.fillStyle = INK;
+      ctx.fill();
+      break;
+    case 'trap':
+      ctx.arc(cx, cy, 0.3 * s, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 0.2 * s, cy - 0.2 * s);
+      ctx.lineTo(cx + 0.2 * s, cy + 0.2 * s);
+      ctx.moveTo(cx + 0.2 * s, cy - 0.2 * s);
+      ctx.lineTo(cx - 0.2 * s, cy + 0.2 * s);
+      ctx.stroke();
+      break;
+    case 'stairs':
+      for (let k = -2; k <= 2; k++) {
+        ctx.moveTo(cx - 0.36 * s, cy + k * 0.14 * s);
+        ctx.lineTo(cx + 0.36 * s, cy + k * 0.14 * s);
+      }
+      ctx.rect(cx - 0.36 * s, cy - 0.36 * s, 0.72 * s, 0.72 * s);
+      ctx.stroke();
+      break;
+    case 'entrance':
+      ctx.moveTo(cx, cy - 0.3 * s);
+      ctx.lineTo(cx + 0.26 * s, cy + 0.22 * s);
+      ctx.lineTo(cx - 0.26 * s, cy + 0.22 * s);
+      ctx.closePath();
+      ctx.fillStyle = INK;
+      ctx.fill();
       break;
   }
 }

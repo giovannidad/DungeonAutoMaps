@@ -21,6 +21,7 @@ import {
   DEFAULT_YAW,
   MAX_PITCH,
   MIN_PITCH,
+  MapStyle,
   Proj,
   drawDungeon,
   isoBounds,
@@ -48,6 +49,8 @@ let dungeon: Dungeon = loadInitial();
 let tool: Tool = 'floor';
 let objType: ObjType = 'table';
 let iso = false;
+const STYLE_KEY = 'dungeonautomaps.style';
+let style: MapStyle = loadStyle(); // stile grafico 2D: è una preferenza, non fa parte del file della mappa
 let yaw = DEFAULT_YAW; // rotazione della camera 3D attorno alla verticale (radianti)
 let pitch = DEFAULT_PITCH; // inclinazione della camera (radianti)
 let cameraAnim = 0; // id requestAnimationFrame dell'animazione in corso
@@ -68,6 +71,14 @@ let pan: { px: number; py: number; ox: number; oy: number } | null = null;
 let spaceDown = false;
 
 // ---------- Persistenza ----------
+function loadStyle(): MapStyle {
+  try {
+    return localStorage.getItem(STYLE_KEY) === 'ink' ? 'ink' : 'walls';
+  } catch {
+    return 'walls';
+  }
+}
+
 function loadInitial(): Dungeon {
   try {
     const s = localStorage.getItem(STORAGE_KEY);
@@ -251,7 +262,7 @@ function resize(): void {
 function render(): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const { cell, ox, oy } = view;
-  drawDungeon(ctx, dungeon, { cell, ox, oy, vw, vh, grid: true, iso, yaw, pitch });
+  drawDungeon(ctx, dungeon, { cell, ox, oy, vw, vh, grid: true, iso, yaw, pitch, style });
 
   // Traccia il rettangolo di griglia [gx0,gx1) x [gy0,gy1) (rettangolo in 2D, rombo in isometrica).
   const traceRect = (gx0: number, gy0: number, gx1: number, gy1: number): void => {
@@ -425,6 +436,7 @@ window.addEventListener('keydown', (e) => {
   if (t) setTool(t);
   else if (e.key.toLowerCase() === 'h') fitView();
   else if (e.key.toLowerCase() === 'v') toggleView();
+  else if (e.key.toLowerCase() === 's') toggleStyle();
   else if (e.key.toLowerCase() === 'g') generate();
   else if (e.key.toLowerCase() === 'q') rotateView(-1);
   else if (e.key.toLowerCase() === 'w') rotateView(1);
@@ -490,6 +502,25 @@ function toggleView(): void {
   fitView();
 }
 viewBtn.addEventListener('click', toggleView);
+
+const styleBtn = document.getElementById('style') as HTMLButtonElement;
+function updateStyleButton(): void {
+  styleBtn.textContent = style === 'ink' ? 'Stile: Inchiostro' : 'Stile: Muri';
+  styleBtn.classList.toggle('active', style === 'ink');
+}
+/** Cambia lo stile grafico 2D (muri / inchiostro su pergamena): non tocca i dati della mappa. */
+function toggleStyle(): void {
+  style = style === 'ink' ? 'walls' : 'ink';
+  try {
+    localStorage.setItem(STYLE_KEY, style);
+  } catch {
+    /* preferenza non salvabile: vale solo per questa sessione */
+  }
+  updateStyleButton();
+  render();
+}
+styleBtn.addEventListener('click', toggleStyle);
+updateStyleButton();
 
 /** Imposta la camera 3D tenendo fermo, al centro dello schermo, il punto del pavimento che vi si trova. */
 function setCamera(newYaw: number, newPitch: number): void {
@@ -650,7 +681,7 @@ document.getElementById('png')!.addEventListener('click', () => {
     const cell = 48;
     const w = (x1 - x0 + 1) * cell;
     const h = (y1 - y0 + 1) * cell;
-    opts = { cell, ox: -x0 * cell, oy: -y0 * cell, vw: w, vh: h, grid: true };
+    opts = { cell, ox: -x0 * cell, oy: -y0 * cell, vw: w, vh: h, grid: true, style };
   }
   off.width = opts.vw;
   off.height = opts.vh;

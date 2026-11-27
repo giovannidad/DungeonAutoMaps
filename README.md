@@ -13,6 +13,7 @@ Funziona **sul web** (nessuna installazione), come **app per macOS** e come **ap
 - **Disegno su griglia**: pavimento a mano libera, stanze trascinando un rettangolo, gomma, porte e 9 tipi di oggetti (tavolo, forziere, trappola, scale, colonna, altare, statua, botte, ingresso).
 - **Muri automatici**: compaiono da soli sul bordo tra pavimento e vuoto.
 - **Generatore automatico**: stanze, corridoi, porte, arredi e trappole, riproducibili da un *seed*. Ogni dungeon ha **un solo ingresso e nessuna uscita**, e tutte le stanze sono raggiungibili ([dettagli](docs/GENERATORE.md)).
+- **Due stili grafici in 2D**: *Muri* (pulito) e *Inchiostro*, che imita una mappa disegnata a mano su pergamena, con muri a inchiostro e roccia a tratteggio. Si cambia con il pulsante **Stile** o con `S`; vale anche per il PNG esportato.
 - **Vista 2D e 3D isometrica**: nel 3D trascini la **sfera** in basso a destra per orbitare con angolo e inclinazione liberi, come una trackball.
 - **Annulla/ripeti**, salvataggio automatico nel browser, salvataggio e caricamento su file `.json`, **esportazione PNG** (anche della vista 3D corrente).
 
@@ -26,6 +27,7 @@ Funziona **sul web** (nessuna installazione), come **app per macOS** e come **ap
 | Zoom | rotellina |
 | Centrare la mappa | `H` o pulsante **Centra** |
 | Cambiare vista 2D / 3D | `V` o pulsante **Vista** |
+| Cambiare stile grafico 2D (Muri / Inchiostro) | `S` o pulsante **Stile** |
 | Ruotare il 3D | trascina la **sfera**; `Q` / `W` per scatti di 90°; doppio clic sulla sfera per ripristinare |
 | Generare un dungeon | `G` o **Genera**; scrivi un seed e premi Invio per rigenerare lo stesso dungeon |
 | Annulla / Ripeti | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` (o `Ctrl+Y`) |
